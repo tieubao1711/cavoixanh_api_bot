@@ -1,6 +1,15 @@
 const env = require("../config/env");
 const { safeJsonParse } = require("../utils/botUtils");
 
+class ApiError extends Error {
+  constructor(message, { status, response } = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.response = response;
+  }
+}
+
 async function post(endpoint, body) {
   const cleanBody = Object.fromEntries(
     Object.entries(body).filter(([, value]) => value !== undefined && value !== ""),
@@ -16,16 +25,33 @@ async function post(endpoint, body) {
   const data = safeJsonParse(text);
 
   if (!response.ok) {
-    throw new Error(`API tra HTTP ${response.status}: ${text}`);
+    throw buildApiError(response.status, data, text);
   }
 
   if (data && data.success === false) {
-    throw new Error(data.message || data.error || JSON.stringify(data));
+    throw buildApiError(response.status, data, text);
   }
 
   return data || { raw: text };
 }
 
+function buildApiError(status, data, rawText) {
+  const apiMessage = data?.message || data?.error || rawText;
+
+  if (status === 403 && /not whitelisted/i.test(apiMessage)) {
+    return new ApiError(
+      `${apiMessage}. Hay whitelist IP public cua VPS dang chay bot trong cong Cygate/API provider.`,
+      { status, response: data || rawText },
+    );
+  }
+
+  return new ApiError(`API tra HTTP ${status}: ${apiMessage}`, {
+    status,
+    response: data || rawText,
+  });
+}
+
 module.exports = {
+  ApiError,
   post,
 };
